@@ -963,6 +963,9 @@ pub(super) async fn update_provider(
             base_url: request.base_url,
             api_version: request.api_version,
             deployment: request.deployment,
+            custom: false,
+            api_type: None,
+            display_name: None,
         };
         return update_azure_provider(state, azure_request, &normalized_model).await;
     }
