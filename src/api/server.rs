@@ -176,6 +176,7 @@ pub fn api_router() -> OpenApiRouter<Arc<ApiState>> {
         .routes(routes!(skills::install_skill))
         .routes(routes!(skills::upload_skill))
         .routes(routes!(skills::remove_skill))
+        .routes(routes!(skills::reload_skills))
         .routes(routes!(skills::registry_browse))
         .routes(routes!(skills::registry_search))
         .routes(routes!(skills::registry_skill_content))

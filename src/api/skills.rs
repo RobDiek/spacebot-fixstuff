@@ -468,6 +468,63 @@ pub(super) async fn upload_skill(
     }))
 }
 
+#[derive(Serialize, utoipa::ToSchema)]
+pub(super) struct ReloadSkillsResponse {
+    success: bool,
+    message: String,
+}
+
+#[derive(Deserialize, utoipa::ToSchema, utoipa::IntoParams)]
+pub(super) struct ReloadSkillsQuery {
+    agent_id: String,
+}
+
+/// Manually reload skills for an agent without waiting for the file watcher.
+#[utoipa::path(
+    post,
+    path = "/agents/skills/reload",
+    params(
+        ("agent_id" = String, Query, description = "Agent ID"),
+    ),
+    responses(
+        (status = 200, body = ReloadSkillsResponse),
+        (status = 404, description = "Agent not found"),
+    ),
+    tag = "skills",
+)]
+pub(super) async fn reload_skills(
+    State(state): State<Arc<ApiState>>,
+    Query(query): Query<ReloadSkillsQuery>,
+) -> Result<Json<ReloadSkillsResponse>, StatusCode> {
+    let (instance_skills_dir, workspace_skills_dir) = {
+        let configs = state.agent_configs.load();
+        let agent = configs
+            .iter()
+            .find(|a| a.id == query.agent_id)
+            .ok_or(StatusCode::NOT_FOUND)?;
+        let instance_dir = state.instance_dir.load();
+        (
+            instance_dir.join("skills"),
+            std::path::PathBuf::from(&agent.workspace).join("skills"),
+        )
+    };
+
+    let skills =
+        crate::skills::SkillSet::load(&instance_skills_dir, &workspace_skills_dir).await;
+
+    let runtime_configs = state.runtime_configs.load();
+    if let Some(rc) = runtime_configs.get(&query.agent_id) {
+        rc.reload_skills(skills);
+    }
+
+    state.send_event(ApiEvent::ConfigReloaded);
+
+    Ok(Json(ReloadSkillsResponse {
+        success: true,
+        message: format!("Skills reloaded for agent '{}'", query.agent_id),
+    }))
+}
+
 /// Proxy browse requests to skills.sh leaderboard API.
 #[utoipa::path(
     get,

@@ -1713,6 +1713,32 @@ export const api = {
 		}
 		return response.json() as Promise<Types.ProviderUpdateResponse>;
 	},
+	updateCustomProvider: async (params: {
+		provider: string;
+		apiKey: string;
+		model: string;
+		baseUrl: string;
+		displayName?: string;
+		apiType?: string;
+	}) => {
+		const response = await fetch(`${getApiBase()}/providers`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				provider: params.provider,
+				api_key: params.apiKey,
+				model: params.model,
+				base_url: params.baseUrl,
+				display_name: params.displayName,
+				api_type: params.apiType,
+				custom: true,
+			}),
+		});
+		if (!response.ok) {
+			throw new Error(`API error: ${response.status}`);
+		}
+		return response.json() as Promise<Types.ProviderUpdateResponse>;
+	},
 	testProviderModel: async (provider: string, apiKey: string, model: string, baseUrl?: string, apiVersion?: string, deployment?: string) => {
 		const response = await fetch(`${getApiBase()}/providers/test-model`, {
 			method: "POST",

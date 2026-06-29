@@ -3778,9 +3778,17 @@ export interface components {
             message: string;
             success: boolean;
         };
+        CustomProviderInfo: {
+            id: string;
+            name: string;
+            base_url: string;
+            model?: string | null;
+            configured: boolean;
+        };
         ProvidersResponse: {
             has_any: boolean;
             providers: components["schemas"]["ProviderStatus"];
+            custom_providers: components["schemas"]["CustomProviderInfo"][];
         };
         PutSecretBody: {
             category?: null | components["schemas"]["SecretCategory"];

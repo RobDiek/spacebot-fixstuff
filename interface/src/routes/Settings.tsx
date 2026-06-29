@@ -82,6 +82,26 @@ export function Settings() {
 	const [azureDeployment, setAzureDeployment] = useState("");
 	const fetchAbortControllerRef = useRef<AbortController | null>(null);
 
+	// Custom provider modal state
+	const [customProviderOpen, setCustomProviderOpen] = useState(false);
+	const [customProviderId, setCustomProviderId] = useState("");
+	const [customProviderName, setCustomProviderName] = useState("");
+	const [customProviderBaseUrl, setCustomProviderBaseUrl] = useState("");
+	const [customProviderApiKey, setCustomProviderApiKey] = useState("");
+	const [customProviderModel, setCustomProviderModel] = useState("");
+	const [customProviderApiType, setCustomProviderApiType] = useState("OpenAiChatCompletions");
+	const [customProviderTestResult, setCustomProviderTestResult] = useState<{
+		success: boolean;
+		message: string;
+		sample?: string | null;
+	} | null>(null);
+	const [customProviderTestedSig, setCustomProviderTestedSig] = useState<string | null>(null);
+	const [customProviderMessage, setCustomProviderMessage] = useState<{
+		text: string;
+		type: "success" | "error";
+	} | null>(null);
+	const isEditingExistingCustom = useRef(false);
+
 	// Fetch providers data (only when on providers tab)
 	const {data, isLoading} = useQuery({
 		queryKey: ["providers"],
@@ -192,6 +212,30 @@ export function Settings() {
 		},
 		onError: (error) => {
 			setMessage({text: `Failed: ${error.message}`, type: "error"});
+		},
+	});
+
+	const saveCustomProviderMutation = useMutation({
+		mutationFn: (params: {
+			provider: string;
+			apiKey: string;
+			model: string;
+			baseUrl: string;
+			displayName?: string;
+			apiType?: string;
+		}) => api.updateCustomProvider(params),
+		onSuccess: (result) => {
+			if (result.success) {
+				setCustomProviderOpen(false);
+				setCustomProviderMessage(null);
+				queryClient.invalidateQueries({queryKey: ["providers"]});
+				setMessage({text: result.message, type: "success"});
+			} else {
+				setCustomProviderMessage({text: result.message, type: "error"});
+			}
+		},
+		onError: (error) => {
+			setCustomProviderMessage({text: `Failed: ${error.message}`, type: "error"});
 		},
 	});
 
@@ -657,6 +701,56 @@ export function Settings() {
 											/>
 										) : null,
 									])}
+
+									{/* Dynamic custom providers from API */}
+									{(data?.custom_providers ?? []).map((cp) => (
+										<ProviderCard
+											key={cp.id}
+											provider={cp.id}
+											name={cp.name || cp.id}
+											description={cp.base_url ? `OpenAI-compatible — ${cp.base_url}` : "Custom OpenAI-compatible provider"}
+											configured={cp.configured}
+											defaultModel={cp.model ?? ""}
+											onEdit={() => {
+												isEditingExistingCustom.current = true;
+												setCustomProviderId(cp.id);
+												setCustomProviderName(cp.name || "");
+												setCustomProviderBaseUrl(cp.base_url ?? "");
+												setCustomProviderApiKey("");
+												setCustomProviderModel(cp.model ?? "");
+												setCustomProviderApiType("OpenAiChatCompletions");
+												setCustomProviderTestResult(null);
+												setCustomProviderTestedSig(null);
+												setCustomProviderMessage(null);
+												setCustomProviderOpen(true);
+											}}
+											onRemove={() => removeMutation.mutate(cp.id)}
+											removing={removeMutation.isPending}
+										/>
+									))}
+
+									{/* Add Custom Provider button */}
+									<div className="flex justify-end pt-1">
+										<Button
+											variant="outline"
+											size="md"
+											onClick={() => {
+												isEditingExistingCustom.current = false;
+												setCustomProviderId("");
+												setCustomProviderName("");
+												setCustomProviderBaseUrl("");
+												setCustomProviderApiKey("");
+												setCustomProviderModel("");
+												setCustomProviderApiType("OpenAiChatCompletions");
+												setCustomProviderTestResult(null);
+												setCustomProviderTestedSig(null);
+												setCustomProviderMessage(null);
+												setCustomProviderOpen(true);
+											}}
+										>
+											Add Custom Provider
+										</Button>
+									</div>
 								</div>
 							)}
 
@@ -955,6 +1049,170 @@ export function Settings() {
 								</Button>
 							</>
 						)}
+					</DialogFooter>
+				</DialogContent>
+			</DialogRoot>
+			{/* Custom Provider Dialog */}
+			<DialogRoot
+				open={customProviderOpen}
+				onOpenChange={(open) => {
+					if (!open) {
+						setCustomProviderOpen(false);
+						setCustomProviderMessage(null);
+					}
+				}}
+			>
+				<DialogContent className="max-w-md">
+					<DialogHeader>
+						<DialogTitle>
+							{isEditingExistingCustom.current ? "Update" : "Add"} Custom Provider
+						</DialogTitle>
+						<DialogDescription>
+							Register an OpenAI-compatible provider with a custom base URL.
+						</DialogDescription>
+					</DialogHeader>
+					<div className="space-y-3">
+						<div className="space-y-1.5">
+							<label className="text-sm font-medium text-ink">Provider ID</label>
+							<Input
+								type="text"
+								value={customProviderId}
+								onChange={(e) => {
+									setCustomProviderId(e.target.value.toLowerCase().replace(/[/\s]/g, "-"));
+									setCustomProviderTestedSig(null);
+								}}
+								placeholder="my-provider"
+								disabled={isEditingExistingCustom.current}
+							/>
+							<p className="text-tiny text-ink-faint">Lowercase, no spaces or slashes, max 64 chars</p>
+						</div>
+						<div className="space-y-1.5">
+							<label className="text-sm font-medium text-ink">Display Name</label>
+							<Input
+								type="text"
+								value={customProviderName}
+								onChange={(e) => setCustomProviderName(e.target.value)}
+								placeholder="My Provider"
+							/>
+						</div>
+						<div className="space-y-1.5">
+							<label className="text-sm font-medium text-ink">Base URL</label>
+							<Input
+								type="text"
+								value={customProviderBaseUrl}
+								onChange={(e) => {
+									setCustomProviderBaseUrl(e.target.value);
+									setCustomProviderTestedSig(null);
+								}}
+								placeholder="https://api.my-provider.com/v1"
+							/>
+						</div>
+						<div className="space-y-1.5">
+							<label className="text-sm font-medium text-ink">API Key</label>
+							<Input
+								type="password"
+								value={customProviderApiKey}
+								onChange={(e) => {
+									setCustomProviderApiKey(e.target.value);
+									setCustomProviderTestedSig(null);
+								}}
+								placeholder="sk-..."
+							/>
+						</div>
+						<ModelSelect
+							label="Model"
+							description="Model to verify and apply to routing"
+							value={customProviderModel}
+							onChange={(value) => {
+								setCustomProviderModel(value);
+								setCustomProviderTestedSig(null);
+							}}
+							provider={customProviderId || undefined}
+						/>
+						<div className="flex items-center gap-2">
+							<Button
+								variant="outline"
+								size="md"
+								onClick={async () => {
+									if (!customProviderId || !customProviderModel.trim() || !customProviderBaseUrl.trim()) return;
+									setCustomProviderTestResult(null);
+									try {
+										const result = await testModelMutation.mutateAsync({
+											provider: customProviderId,
+											apiKey: customProviderApiKey.trim(),
+											model: customProviderModel.trim(),
+											baseUrl: customProviderBaseUrl.trim(),
+										});
+										setCustomProviderTestResult({
+											success: result.success,
+											message: result.message,
+											sample: result.sample,
+										});
+										if (result.success) {
+											setCustomProviderTestedSig(`${customProviderId}|${customProviderApiKey}|${customProviderModel}`);
+										}
+									} catch (error: any) {
+										setCustomProviderTestResult({success: false, message: `Failed: ${error.message}`});
+									}
+								}}
+								disabled={!customProviderId || !customProviderModel.trim() || !customProviderBaseUrl.trim()}
+							>
+								Test model
+							</Button>
+							{customProviderTestedSig === `${customProviderId}|${customProviderApiKey}|${customProviderModel}` && customProviderTestResult?.success && (
+								<span className="text-xs text-green-400">Verified</span>
+							)}
+						</div>
+						{customProviderTestResult && (
+							<div className={`rounded-md border px-3 py-2 text-sm ${customProviderTestResult.success ? "border-green-500/20 bg-green-500/10 text-green-400" : "border-red-500/20 bg-red-500/10 text-red-400"}`}>
+								{customProviderTestResult.message}
+							</div>
+						)}
+						{customProviderMessage && (
+							<div className={`rounded-md border px-3 py-2 text-sm ${customProviderMessage.type === "success" ? "border-green-500/20 bg-green-500/10 text-green-400" : "border-red-500/20 bg-red-500/10 text-red-400"}`}>
+								{customProviderMessage.text}
+							</div>
+						)}
+					</div>
+					<DialogFooter>
+						<Button variant="outline" size="md" onClick={() => { setCustomProviderOpen(false); setCustomProviderMessage(null); }}>
+							Cancel
+						</Button>
+						<Button
+							size="md"
+							disabled={!customProviderId || !customProviderBaseUrl.trim() || !customProviderModel.trim()}
+							onClick={async () => {
+								const sig = `${customProviderId}|${customProviderApiKey}|${customProviderModel}`;
+								if (customProviderTestedSig !== sig) {
+									// Run test first
+									setCustomProviderTestResult(null);
+									try {
+										const result = await testModelMutation.mutateAsync({
+											provider: customProviderId,
+											apiKey: customProviderApiKey.trim(),
+											model: customProviderModel.trim(),
+											baseUrl: customProviderBaseUrl.trim(),
+										});
+										setCustomProviderTestResult({success: result.success, message: result.message, sample: result.sample});
+										if (!result.success) return;
+										setCustomProviderTestedSig(sig);
+									} catch (error: any) {
+										setCustomProviderTestResult({success: false, message: `Failed: ${error.message}`});
+										return;
+									}
+								}
+								saveCustomProviderMutation.mutate({
+									provider: customProviderId,
+									apiKey: customProviderApiKey.trim(),
+									model: customProviderModel.trim(),
+									baseUrl: customProviderBaseUrl.trim(),
+									displayName: customProviderName.trim() || undefined,
+									apiType: customProviderApiType,
+								});
+							}}
+						>
+							Save
+						</Button>
 					</DialogFooter>
 				</DialogContent>
 			</DialogRoot>

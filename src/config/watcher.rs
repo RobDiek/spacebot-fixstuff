@@ -77,23 +77,43 @@ pub fn spawn_file_watcher(
             tracing::warn!(%error, path = %config_path.display(), "failed to watch config file");
         }
 
-        // Watch instance-level skills directory
+        // Watch instance-level skills directory (create it if missing so the watcher
+        // catches skills added before the directory existed at startup).
         let instance_skills_dir = instance_dir.join("skills");
+        if !instance_skills_dir.exists() {
+            if let Err(error) = std::fs::create_dir_all(&instance_skills_dir) {
+                tracing::warn!(%error, path = %instance_skills_dir.display(), "failed to create instance skills dir");
+            }
+        }
         if instance_skills_dir.is_dir()
             && let Err(error) = watcher.watch(&instance_skills_dir, RecursiveMode::Recursive)
         {
             tracing::warn!(%error, path = %instance_skills_dir.display(), "failed to watch instance skills dir");
         }
+        // Also watch the instance dir itself so that a newly-created `skills/`
+        // subdirectory triggers a reload even before we can register it above.
+        if let Err(error) = watcher.watch(&instance_dir, RecursiveMode::NonRecursive) {
+            tracing::warn!(%error, path = %instance_dir.display(), "failed to watch instance dir for skills creation");
+        }
 
         // Watch per-agent directories
         for (_, workspace, identity_dir, _, _) in &agents {
-            // Watch workspace/skills for skill file changes
+            // Watch workspace/skills for skill file changes (create it if missing).
             {
                 let path = workspace.join("skills");
+                if !path.exists() {
+                    if let Err(error) = std::fs::create_dir_all(&path) {
+                        tracing::warn!(%error, path = %path.display(), "failed to create agent skills dir");
+                    }
+                }
                 if path.is_dir()
                     && let Err(error) = watcher.watch(&path, RecursiveMode::Recursive)
                 {
                     tracing::warn!(%error, path = %path.display(), "failed to watch agent skills dir");
+                }
+                // Watch the workspace root so that first-time `skills/` creation is caught.
+                if let Err(error) = watcher.watch(workspace, RecursiveMode::NonRecursive) {
+                    tracing::warn!(%error, path = %workspace.display(), "failed to watch workspace dir for skills creation");
                 }
             }
             // Watch the agent root (identity_dir) for SOUL.md/IDENTITY.md/ROLE.md changes.
@@ -131,9 +151,14 @@ pub fn spawn_file_watcher(
                 let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 matches!(name, "SOUL.md" | "IDENTITY.md" | "ROLE.md")
             });
-            let skills_changed = changed_paths
-                .iter()
-                .any(|p| p.to_string_lossy().contains("skills"));
+            let skills_changed = changed_paths.iter().any(|p| {
+                let s = p.to_string_lossy();
+                // Matches paths inside a skills/ directory OR the skills/ dir itself being created.
+                s.contains("skills")
+                    || p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n == "skills")
+            });
 
             // Skip entirely if nothing relevant changed
             if !config_changed && !identity_changed && !skills_changed {

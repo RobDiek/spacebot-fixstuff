@@ -65,9 +65,20 @@ pub(super) struct ProviderStatus {
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
+pub(super) struct CustomProviderInfo {
+    id: String,
+    name: String,
+    base_url: String,
+    model: Option<String>,
+    configured: bool,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
 pub(super) struct ProvidersResponse {
     providers: ProviderStatus,
     has_any: bool,
+    #[serde(default)]
+    custom_providers: Vec<CustomProviderInfo>,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -82,6 +93,13 @@ pub(super) struct ProviderUpdateRequest {
     api_version: Option<String>,
     #[serde(default)]
     deployment: Option<String>,
+    // Custom OpenAI-compatible provider flag
+    #[serde(default)]
+    custom: bool,
+    #[serde(default)]
+    api_type: Option<String>,
+    #[serde(default)]
+    display_name: Option<String>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -138,6 +156,48 @@ pub(super) struct OpenAiOAuthBrowserStatusResponse {
     done: bool,
     success: bool,
     message: Option<String>,
+}
+
+/// IDs of all built-in providers (those with a dedicated shorthand TOML key).
+fn is_builtin_provider(id: &str) -> bool {
+    matches!(
+        id,
+        "anthropic"
+            | "openai"
+            | "openrouter"
+            | "kilo"
+            | "zhipu"
+            | "groq"
+            | "together"
+            | "fireworks"
+            | "deepseek"
+            | "xai"
+            | "mistral"
+            | "gemini"
+            | "ollama"
+            | "opencode-zen"
+            | "opencode-go"
+            | "nvidia"
+            | "minimax"
+            | "minimax-cn"
+            | "moonshot"
+            | "zai-coding-plan"
+            | "github-copilot"
+            | "azure"
+    )
+}
+
+fn validate_custom_provider_id(id: &str) -> Result<(), &'static str> {
+    if id.is_empty() {
+        return Err("Provider ID cannot be empty");
+    }
+    if id.len() > 64 {
+        return Err("Provider ID must be 64 characters or fewer");
+    }
+    if id.contains('/') || id.contains(char::is_whitespace) {
+        return Err("Provider ID must not contain '/' or whitespace");
+    }
+    Ok(())
 }
 
 fn provider_toml_key(provider: &str) -> Option<&'static str> {
@@ -557,7 +617,64 @@ pub(super) async fn get_providers(
         || providers.github_copilot
         || providers.azure;
 
-    Ok(Json(ProvidersResponse { providers, has_any }))
+    // Collect dynamically-defined custom providers from [llm.provider.*].
+    let custom_providers = {
+        let config_path = state.config_path.read().await.clone();
+        if config_path.exists() {
+            let content = tokio::fs::read_to_string(&config_path).await.unwrap_or_default();
+            if let Ok(doc) = content.parse::<toml_edit::DocumentMut>() {
+                doc.get("llm")
+                    .and_then(|llm| llm.get("provider"))
+                    .and_then(|p| p.as_table_like())
+                    .map(|table| {
+                        table
+                            .iter()
+                            .filter(|(id, _)| !is_builtin_provider(id))
+                            .map(|(id, item)| {
+                                let tbl = item.as_table_like();
+                                let base_url = tbl
+                                    .and_then(|t| t.get("base_url"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                let name = tbl
+                                    .and_then(|t| t.get("name"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or(id)
+                                    .to_string();
+                                let configured = !base_url.is_empty();
+                                // Infer the model from routing defaults
+                                let model = doc
+                                    .get("defaults")
+                                    .and_then(|d| d.get("routing"))
+                                    .and_then(|r| r.get("channel"))
+                                    .and_then(|v| v.as_str())
+                                    .filter(|m| m.starts_with(&format!("{id}/")))
+                                    .map(String::from);
+                                CustomProviderInfo {
+                                    id: id.to_string(),
+                                    name,
+                                    base_url,
+                                    model,
+                                    configured,
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        }
+    };
+
+    Ok(Json(ProvidersResponse {
+        providers,
+        has_any,
+        custom_providers,
+    }))
 }
 
 #[utoipa::path(
@@ -849,6 +966,16 @@ pub(super) async fn update_provider(
         return update_azure_provider(state, azure_request, &normalized_model).await;
     }
 
+    // Route to custom-provider handler when the provider isn't built-in and is
+    // flagged as custom (or has a base_url without a matching built-in entry).
+    if provider_toml_key(&normalized_provider).is_none()
+        && normalized_provider != "azure"
+        && (request.custom || request.base_url.is_some())
+    {
+        return update_custom_provider(state, request, &normalized_provider, &normalized_model)
+            .await;
+    }
+
     let Some(key_name) = provider_toml_key(&normalized_provider) else {
         return Ok(Json(ProviderUpdateResponse {
             success: false,
@@ -1108,6 +1235,110 @@ async fn update_azure_provider(
     }))
 }
 
+async fn update_custom_provider(
+    state: Arc<ApiState>,
+    request: ProviderUpdateRequest,
+    provider_id: &str,
+    normalized_model: &str,
+) -> Result<Json<ProviderUpdateResponse>, StatusCode> {
+    if let Err(msg) = validate_custom_provider_id(provider_id) {
+        return Ok(Json(ProviderUpdateResponse {
+            success: false,
+            message: msg.to_string(),
+        }));
+    }
+
+    let base_url = match &request.base_url {
+        Some(u) if !u.trim().is_empty() => u.trim().to_string(),
+        _ => {
+            return Ok(Json(ProviderUpdateResponse {
+                success: false,
+                message: "base_url is required for custom providers".to_string(),
+            }));
+        }
+    };
+
+    if normalized_model.is_empty() {
+        return Ok(Json(ProviderUpdateResponse {
+            success: false,
+            message: "Model cannot be empty".into(),
+        }));
+    }
+
+    let config_path = state.config_path.read().await.clone();
+    let content = if config_path.exists() {
+        tokio::fs::read_to_string(&config_path)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, path = %config_path.display(), "failed to read config.toml for custom provider setup");
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?
+    } else {
+        String::new()
+    };
+
+    let mut doc: toml_edit::DocumentMut = content.parse().map_err(|error| {
+        tracing::error!(%error, "failed to parse config.toml for custom provider setup");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    if doc.get("llm").is_none() {
+        doc["llm"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    if doc["llm"].get("provider").is_none() {
+        doc["llm"]["provider"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    if doc["llm"]["provider"].get(provider_id).is_none() {
+        doc["llm"]["provider"][provider_id] =
+            toml_edit::Item::Table(toml_edit::Table::new());
+    }
+
+    let provider_table = doc["llm"]["provider"][provider_id]
+        .as_table_mut()
+        .expect("custom provider table must exist after initialization");
+
+    let api_type = request
+        .api_type
+        .as_deref()
+        .unwrap_or("OpenAiChatCompletions");
+    provider_table["api_type"] = toml_edit::value(api_type);
+    provider_table["base_url"] = toml_edit::value(&base_url);
+
+    if !request.api_key.trim().is_empty() {
+        provider_table["api_key"] = toml_edit::value(request.api_key.trim());
+    }
+
+    if let Some(name) = &request.display_name {
+        if !name.trim().is_empty() {
+            provider_table["name"] = toml_edit::value(name.trim());
+        }
+    }
+
+    apply_model_routing(&mut doc, normalized_model);
+
+    tokio::fs::write(&config_path, doc.to_string())
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, path = %config_path.display(), "failed to write config.toml for custom provider");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    refresh_defaults_config(&state).await;
+
+    state
+        .provider_setup_tx
+        .try_send(crate::ProviderSetupEvent::ProvidersConfigured)
+        .ok();
+
+    Ok(Json(ProviderUpdateResponse {
+        success: true,
+        message: format!(
+            "Custom provider '{}' configured with model '{}' applied to defaults routing.",
+            provider_id, normalized_model
+        ),
+    }))
+}
+
 #[derive(Serialize, utoipa::ToSchema)]
 pub(super) struct ProviderConfigResponse {
     success: bool,
@@ -1140,7 +1371,52 @@ pub(super) async fn get_provider_config(
 ) -> Result<Json<ProviderConfigResponse>, StatusCode> {
     let normalized_provider = provider.trim().to_lowercase();
 
-    // Only Azure needs special config retrieval
+    // Custom (non-built-in, non-Azure) providers: return base_url and api_type.
+    if normalized_provider != "azure" && provider_toml_key(&normalized_provider).is_none() {
+        let config_path = state.config_path.read().await.clone();
+        if !config_path.exists() {
+            return Ok(Json(ProviderConfigResponse {
+                success: false,
+                message: "No config file found".to_string(),
+                base_url: None,
+                api_version: None,
+                deployment: None,
+            }));
+        }
+        let content = tokio::fs::read_to_string(&config_path).await.map_err(|error| {
+            tracing::error!(%error, "failed to read config.toml for custom provider config");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+        let doc: toml_edit::DocumentMut = content.parse().map_err(|error| {
+            tracing::error!(%error, "failed to parse config.toml for custom provider config");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+        let tbl = doc
+            .get("llm")
+            .and_then(|l| l.get("provider"))
+            .and_then(|p| p.get(&*normalized_provider))
+            .and_then(|item| item.as_table_like());
+        if let Some(t) = tbl {
+            let base_url = t.get("base_url").and_then(|v| v.as_str()).map(String::from);
+            let api_version = t.get("api_type").and_then(|v| v.as_str()).map(String::from);
+            return Ok(Json(ProviderConfigResponse {
+                success: true,
+                message: "Custom provider configuration found".to_string(),
+                base_url,
+                api_version, // reused field carries api_type
+                deployment: None,
+            }));
+        }
+        return Ok(Json(ProviderConfigResponse {
+            success: false,
+            message: format!("Custom provider '{}' not found", normalized_provider),
+            base_url: None,
+            api_version: None,
+            deployment: None,
+        }));
+    }
+
+    // Only Azure needs special config retrieval among built-in providers.
     if normalized_provider != "azure" {
         return Ok(Json(ProviderConfigResponse {
             success: true,
@@ -1568,6 +1844,61 @@ pub(super) async fn delete_provider(
         return Ok(Json(ProviderUpdateResponse {
             success: true,
             message: "Provider 'azure' removed".into(),
+        }));
+    }
+
+    // Custom provider: remove from [llm.provider.<name>]
+    if provider_toml_key(&provider).is_none() {
+        let config_path = state.config_path.read().await.clone();
+        if !config_path.exists() {
+            return Ok(Json(ProviderUpdateResponse {
+                success: false,
+                message: "No config file found".into(),
+            }));
+        }
+
+        let content = tokio::fs::read_to_string(&config_path).await.map_err(|error| {
+            tracing::error!(%error, path = %config_path.display(), "failed to read config.toml for custom provider removal");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+        let mut doc: toml_edit::DocumentMut = content.parse().map_err(|error| {
+            tracing::error!(%error, "failed to parse config.toml for custom provider removal");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+        let removed = if let Some(llm) = doc.get_mut("llm")
+            && let Some(llm_table) = llm.as_table_mut()
+            && let Some(provider_item) = llm_table.get_mut("provider")
+            && let Some(provider_tbl) = provider_item.as_table_mut()
+        {
+            let existed = provider_tbl.contains_key(&provider);
+            provider_tbl.remove(&provider);
+            if provider_tbl.is_empty() {
+                llm_table.remove("provider");
+            }
+            existed
+        } else {
+            false
+        };
+
+        if !removed {
+            return Ok(Json(ProviderUpdateResponse {
+                success: false,
+                message: format!("Unknown provider: {}", provider),
+            }));
+        }
+
+        tokio::fs::write(&config_path, doc.to_string())
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, path = %config_path.display(), "failed to write config.toml for custom provider removal");
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?;
+
+        return Ok(Json(ProviderUpdateResponse {
+            success: true,
+            message: format!("Provider '{}' removed", provider),
         }));
     }
 
