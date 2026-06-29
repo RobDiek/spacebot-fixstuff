@@ -292,6 +292,7 @@ fn build_test_llm_config(provider: &str, credential: &str) -> crate::config::Llm
         moonshot_key: (provider == "moonshot").then(|| credential.to_string()),
         zai_coding_plan_key: (provider == "zai-coding-plan").then(|| credential.to_string()),
         github_copilot_key: (provider == "github-copilot").then(|| credential.to_string()),
+        blackbox_key: None,
         providers,
     }
 }
@@ -1658,6 +1659,7 @@ pub(super) async fn test_provider_model(
             moonshot_key: None,
             zai_coding_plan_key: None,
             github_copilot_key: None,
+            blackbox_key: None,
             providers: {
                 let mut providers = HashMap::new();
                 providers.insert(
