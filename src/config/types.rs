@@ -214,6 +214,8 @@ pub enum ApiType {
     Gemini,
     /// Azure OpenAI API (https://{resource}.openai.azure.com/openai/deployments/{deployment}/chat/completions?api-version={version})
     Azure,
+    /// BlackBox AI API (https://api.blackbox.ai/v1/chat/completions) - OpenAI-compatible
+    BlackBox,
 }
 
 impl<'de> serde::Deserialize<'de> for ApiType {
@@ -229,9 +231,10 @@ impl<'de> serde::Deserialize<'de> for ApiType {
             "anthropic" => Ok(Self::Anthropic),
             "gemini" => Ok(Self::Gemini),
             "azure" => Ok(Self::Azure),
+            "blackbox" => Ok(Self::BlackBox),
             other => Err(serde::de::Error::invalid_value(
                 serde::de::Unexpected::Str(other),
-                &"one of \"openai_completions\", \"openai_chat_completions\", \"kilo_gateway\", \"openai_responses\", \"anthropic\", \"gemini\", or \"azure\"",
+                &"one of \"openai_completions\", \"openai_chat_completions\", \"kilo_gateway\", \"openai_responses\", \"anthropic\", \"gemini\", \"azure\", or \"blackbox\"",
             )),
         }
     }
@@ -378,6 +381,7 @@ pub struct LlmConfig {
     pub moonshot_key: Option<String>,
     pub zai_coding_plan_key: Option<String>,
     pub github_copilot_key: Option<String>,
+    pub blackbox_key: Option<String>,
     pub providers: HashMap<String, ProviderConfig>,
 }
 
@@ -453,6 +457,10 @@ impl std::fmt::Debug for LlmConfig {
                 "github_copilot_key",
                 &self.github_copilot_key.as_ref().map(|_| "[REDACTED]"),
             )
+            .field(
+                "blackbox_key",
+                &self.blackbox_key.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("providers", &self.providers)
             .finish()
     }
@@ -483,6 +491,7 @@ impl LlmConfig {
             || self.moonshot_key.is_some()
             || self.zai_coding_plan_key.is_some()
             || self.github_copilot_key.is_some()
+            || self.blackbox_key.is_some()
             || !self.providers.is_empty()
     }
 }
@@ -617,6 +626,11 @@ impl SystemSecrets for LlmConfig {
             SecretField {
                 toml_key: "github_copilot_key",
                 secret_name: "GITHUB_COPILOT_API_KEY",
+                instance_pattern: None,
+            },
+            SecretField {
+                toml_key: "blackbox_key",
+                secret_name: "BLACKBOX_API_KEY",
                 instance_pattern: None,
             },
         ]

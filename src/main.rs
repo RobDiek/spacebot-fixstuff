@@ -1619,7 +1619,15 @@ async fn run(
 
     // Instance-level global task database. Shared across all agents with globally
     // unique task numbers. Lives alongside secrets.redb in the instance data dir.
-    let instance_pool = spacebot::db::connect_instance_db(&config.instance_dir.join("data"))
+    let instance_data_dir = config.instance_dir.join("data");
+    std::fs::create_dir_all(&instance_data_dir)
+        .context("failed to create instance data directory")?;
+    
+    // Ensure instance-level skills directory exists for file watcher registration
+    std::fs::create_dir_all(config.instance_dir.join("skills"))
+        .context("failed to create instance skills directory")?;
+    
+    let instance_pool = spacebot::db::connect_instance_db(&instance_data_dir)
         .await
         .context("failed to initialize instance database")?;
 
@@ -2821,6 +2829,12 @@ async fn initialize_agents(
             format!(
                 "failed to create saved dir: {}",
                 agent_config.saved_dir().display()
+            )
+        })?;
+        std::fs::create_dir_all(agent_config.workspace.join("skills")).with_context(|| {
+            format!(
+                "failed to create workspace skills dir: {}",
+                agent_config.workspace.join("skills").display()
             )
         })?;
 

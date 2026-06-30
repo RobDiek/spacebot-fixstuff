@@ -14,6 +14,7 @@ pub(super) const OPENCODE_GO_PROVIDER_BASE_URL: &str = "https://opencode.ai/zen/
 pub(super) const MINIMAX_PROVIDER_BASE_URL: &str = "https://api.minimax.io/anthropic";
 pub(super) const MINIMAX_CN_PROVIDER_BASE_URL: &str = "https://api.minimaxi.com/anthropic";
 pub(super) const MOONSHOT_PROVIDER_BASE_URL: &str = "https://api.moonshot.ai";
+pub(super) const BLACKBOX_PROVIDER_BASE_URL: &str = "https://api.blackbox.ai";
 
 pub(super) const ZHIPU_PROVIDER_BASE_URL: &str = "https://api.z.ai/api/paas/v4";
 pub(super) const ZAI_CODING_PLAN_BASE_URL: &str = "https://api.z.ai/api/coding/paas/v4";
@@ -257,6 +258,16 @@ pub(crate) fn default_provider_config(
         // GitHub Copilot requires token exchange and dynamic base URL derivation.
         // The test path should use LlmManager::get_github_copilot_provider() instead.
         "github-copilot" => return None,
+        "blackbox" => ProviderConfig {
+            api_type: ApiType::BlackBox,
+            base_url: BLACKBOX_PROVIDER_BASE_URL.to_string(),
+            api_key,
+            name: Some("BlackBox AI".to_string()),
+            use_bearer_auth: false,
+            extra_headers: vec![],
+            api_version: None,
+            deployment: None,
+        },
         _ => return None,
     })
 }

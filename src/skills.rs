@@ -267,9 +267,34 @@ pub struct SkillInfo {
 /// Load all skills from a directory.
 ///
 /// Each subdirectory containing a `SKILL.md` file is treated as a skill.
+/// Also checks for SKILL.md files directly in the root directory (flatter structure).
 async fn load_skills_from_dir(dir: &Path, source: SkillSource) -> anyhow::Result<Vec<Skill>> {
     let mut skills = Vec::new();
 
+    // First, check if there's a SKILL.md directly in the root directory
+    // (for flatter structures where the skills dir itself is the skill)
+    let root_skill_file = dir.join("SKILL.md");
+    if root_skill_file.exists() {
+        match load_skill(&root_skill_file, dir, source.clone()).await {
+            Ok(skill) => {
+                tracing::debug!(
+                    name = %skill.name,
+                    path = %root_skill_file.display(),
+                    "loaded skill from root directory"
+                );
+                skills.push(skill);
+            }
+            Err(error) => {
+                tracing::warn!(
+                    path = %root_skill_file.display(),
+                    %error,
+                    "failed to load skill from root directory, skipping"
+                );
+            }
+        }
+    }
+
+    // Then scan subdirectories for additional skills
     let mut entries = tokio::fs::read_dir(dir)
         .await
         .with_context(|| format!("failed to read skills directory: {}", dir.display()))?;
@@ -282,6 +307,35 @@ async fn load_skills_from_dir(dir: &Path, source: SkillSource) -> anyhow::Result
 
         let skill_file = path.join("SKILL.md");
         if !skill_file.exists() {
+            // Check for skills nested deeper (e.g., npm packages with node_modules/package/skill/SKILL.md)
+            // Recursively search one level deeper for common CLI installer patterns
+            if let Ok(mut nested_entries) = tokio::fs::read_dir(&path).await {
+                while let Ok(Some(nested_entry)) = nested_entries.next_entry().await {
+                    let nested_path = nested_entry.path();
+                    if nested_path.is_dir() {
+                        let nested_skill_file = nested_path.join("SKILL.md");
+                        if nested_skill_file.exists() {
+                            match load_skill(&nested_skill_file, &nested_path, source.clone()).await {
+                                Ok(skill) => {
+                                    tracing::debug!(
+                                        name = %skill.name,
+                                        path = %nested_skill_file.display(),
+                                        "loaded nested skill"
+                                    );
+                                    skills.push(skill);
+                                }
+                                Err(error) => {
+                                    tracing::warn!(
+                                        path = %nested_skill_file.display(),
+                                        %error,
+                                        "failed to load nested skill, skipping"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             continue;
         }
 
@@ -298,7 +352,7 @@ async fn load_skills_from_dir(dir: &Path, source: SkillSource) -> anyhow::Result
                 tracing::warn!(
                     path = %skill_file.display(),
                     %error,
-                    "failed to load skill, skipping"
+                    "failed to load skill — ensure SKILL.md has valid frontmatter (name, description) and markdown body"
                 );
             }
         }

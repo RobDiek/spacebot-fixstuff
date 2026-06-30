@@ -274,6 +274,10 @@ impl SpacebotModel {
                 self.call_openai_compatible(request, "Google Gemini", &provider_config)
                     .await
             }
+            ApiType::BlackBox => {
+                self.call_openai_compatible(request, "BlackBox AI", &provider_config)
+                    .await
+            }
         }
     }
 
@@ -729,6 +733,10 @@ impl CompletionModel for SpacebotModel {
             }
             ApiType::Gemini => {
                 self.stream_openai_compatible(request, "Google Gemini", &provider_config)
+                    .await
+            }
+            ApiType::BlackBox => {
+                self.stream_openai_compatible(request, "BlackBox AI", &provider_config)
                     .await
             }
             ApiType::Anthropic => {
