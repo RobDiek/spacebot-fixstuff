@@ -413,6 +413,7 @@ pub fn defaults_for_provider(provider: &str) -> RoutingConfig {
                 ..RoutingConfig::default()
             }
         }
+        "blackbox" => RoutingConfig::for_model("blackbox/blackbox-claude-2".into()),
         // Unknown — use the standard defaults
         _ => RoutingConfig::default(),
     }
@@ -442,6 +443,7 @@ pub fn provider_to_prefix(provider: &str) -> &str {
         "moonshot" => "moonshot/",
         "zai-coding-plan" => "zai-coding-plan/",
         "github-copilot" => "github-copilot/",
+        "blackbox" => "blackbox/",
         _ => "",
     }
 }

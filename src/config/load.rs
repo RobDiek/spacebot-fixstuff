@@ -1341,10 +1341,10 @@ impl Config {
             &mut llm.providers,
             "blackbox",
             llm.blackbox_key.clone(),
-            ApiType::BlackBox,
+            ApiType::OpenAiChatCompletions,
             BLACKBOX_PROVIDER_BASE_URL,
             Some("BlackBox AI"),
-            false,
+            true,
         );
 
         if let Some(minimax_key) = llm.minimax_key.clone() {

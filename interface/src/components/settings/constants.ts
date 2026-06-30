@@ -257,6 +257,14 @@ export const PROVIDERS = [
 		envVar: "OLLAMA_BASE_URL",
 		defaultModel: "ollama/llama3.2",
 	},
+	{
+		id: "blackbox",
+		name: "BlackBox",
+		description: "AI code completion and chat models",
+		placeholder: "sk-...",
+		envVar: "BLACKBOX_API_KEY",
+		defaultModel: "blackbox/blackbox-claude-2",
+	},
 ] as const;
 
 export const CHATGPT_OAUTH_DEFAULT_MODEL = "openai-chatgpt/gpt-5.3-codex";

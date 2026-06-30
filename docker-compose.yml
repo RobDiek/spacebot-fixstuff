@@ -1,0 +1,49 @@
+version: "3.8"
+
+services:
+  spacebot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: spacebot_server_1
+    image: spacebot:latest
+    restart: unless-stopped
+    ports:
+      - "19898:19898"  # Web UI
+      - "18789:18789"  # Metrics/Debug
+      - "9090:9090"    # API
+    volumes:
+      - spacebot_data:/data
+    environment:
+      SPACEBOT_DIR: /data
+      SPACEBOT_DEPLOYMENT: docker
+      # LLM API Keys (comment out if not needed)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      BLACKBOX_API_KEY: ${BLACKBOX_API_KEY:-}
+      # Discord (optional)
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+      DISCORD_CHANNEL_IDS: ${DISCORD_CHANNEL_IDS:-}
+      DISCORD_DM_ALLOWED_USERS: ${DISCORD_DM_ALLOWED_USERS:-}
+      # Telegram (optional)
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      # Webhook (optional)
+      WEBHOOK_ENABLED: ${WEBHOOK_ENABLED:-false}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:19898/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  spacebot_data:
+    driver: local

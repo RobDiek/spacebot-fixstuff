@@ -259,11 +259,11 @@ pub(crate) fn default_provider_config(
         // The test path should use LlmManager::get_github_copilot_provider() instead.
         "github-copilot" => return None,
         "blackbox" => ProviderConfig {
-            api_type: ApiType::BlackBox,
+            api_type: ApiType::OpenAiChatCompletions,
             base_url: BLACKBOX_PROVIDER_BASE_URL.to_string(),
             api_key,
             name: Some("BlackBox AI".to_string()),
-            use_bearer_auth: false,
+            use_bearer_auth: true,
             extra_headers: vec![],
             api_version: None,
             deployment: None,
@@ -332,6 +332,7 @@ pub(super) fn infer_routing_from_providers(
         "moonshot",
         "zai-coding-plan",
         "github-copilot",
+        "blackbox",
     ];
 
     for &name in PRIORITY {

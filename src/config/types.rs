@@ -214,8 +214,6 @@ pub enum ApiType {
     Gemini,
     /// Azure OpenAI API (https://{resource}.openai.azure.com/openai/deployments/{deployment}/chat/completions?api-version={version})
     Azure,
-    /// BlackBox AI API (https://api.blackbox.ai/v1/chat/completions) - OpenAI-compatible
-    BlackBox,
 }
 
 impl<'de> serde::Deserialize<'de> for ApiType {
@@ -231,10 +229,9 @@ impl<'de> serde::Deserialize<'de> for ApiType {
             "anthropic" => Ok(Self::Anthropic),
             "gemini" => Ok(Self::Gemini),
             "azure" => Ok(Self::Azure),
-            "blackbox" => Ok(Self::BlackBox),
             other => Err(serde::de::Error::invalid_value(
                 serde::de::Unexpected::Str(other),
-                &"one of \"openai_completions\", \"openai_chat_completions\", \"kilo_gateway\", \"openai_responses\", \"anthropic\", \"gemini\", \"azure\", or \"blackbox\"",
+                &"one of \"openai_completions\", \"openai_chat_completions\", \"kilo_gateway\", \"openai_responses\", \"anthropic\", \"gemini\", or \"azure\"",
             )),
         }
     }
