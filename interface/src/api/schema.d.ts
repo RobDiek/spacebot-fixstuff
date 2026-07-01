@@ -3744,6 +3744,7 @@ export interface components {
         ProviderStatus: {
             anthropic: boolean;
             azure: boolean;
+            blackbox: boolean;
             deepseek: boolean;
             fireworks: boolean;
             gemini: boolean;
