@@ -61,6 +61,7 @@ pub(super) struct ProviderStatus {
     moonshot: bool,
     zai_coding_plan: bool,
     github_copilot: bool,
+    blackbox: bool,
     azure: bool,
 }
 
@@ -223,6 +224,7 @@ fn provider_toml_key(provider: &str) -> Option<&'static str> {
         "moonshot" => Some("moonshot_key"),
         "zai-coding-plan" => Some("zai_coding_plan_key"),
         "github-copilot" => Some("github_copilot_key"),
+        "blackbox" => Some("blackbox_key"),
         _ => None,
     }
 }
@@ -292,7 +294,7 @@ fn build_test_llm_config(provider: &str, credential: &str) -> crate::config::Llm
         moonshot_key: (provider == "moonshot").then(|| credential.to_string()),
         zai_coding_plan_key: (provider == "zai-coding-plan").then(|| credential.to_string()),
         github_copilot_key: (provider == "github-copilot").then(|| credential.to_string()),
-        blackbox_key: None,
+        blackbox_key: (provider == "blackbox").then(|| credential.to_string()),
         providers,
     }
 }
@@ -464,6 +466,7 @@ pub(super) async fn get_providers(
         moonshot,
         zai_coding_plan,
         github_copilot,
+        blackbox,
         azure,
     ) = if config_path.exists() {
         let content = tokio::fs::read_to_string(&config_path).await.map_err(|error| {
@@ -534,6 +537,7 @@ pub(super) async fn get_providers(
             has_value("moonshot_key", "MOONSHOT_API_KEY"),
             has_value("zai_coding_plan_key", "ZAI_CODING_PLAN_API_KEY"),
             has_value("github_copilot_key", "GITHUB_COPILOT_API_KEY"),
+            has_value("blackbox_key", "BLACKBOX_API_KEY"),
             doc.get("llm")
                 .and_then(|llm| llm.get("provider"))
                 .and_then(|provider| provider.get("azure"))
@@ -565,6 +569,7 @@ pub(super) async fn get_providers(
             env_set("MOONSHOT_API_KEY"),
             env_set("ZAI_CODING_PLAN_API_KEY"),
             env_set("GITHUB_COPILOT_API_KEY"),
+            env_set("BLACKBOX_API_KEY"),
             false,
         )
     };
@@ -592,6 +597,7 @@ pub(super) async fn get_providers(
         moonshot,
         zai_coding_plan,
         github_copilot,
+        blackbox,
         azure,
     };
     let has_any = providers.anthropic
@@ -616,6 +622,7 @@ pub(super) async fn get_providers(
         || providers.moonshot
         || providers.zai_coding_plan
         || providers.github_copilot
+        || providers.blackbox
         || providers.azure;
 
     // Collect dynamically-defined custom providers from [llm.provider.*].
